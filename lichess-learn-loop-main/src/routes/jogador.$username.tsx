@@ -2,10 +2,12 @@ import { Daily } from "@/components/Daily";
 import { useSession, playerStorageId } from "@/lib/session-context";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { bareName, fetchGames, fetchUser, SPEED_PT } from "@/lib/lichess";
 import { loadStats, THEME_ADVICE, THEME_LABEL, type ErrorTheme, type StoredGame } from "@/lib/analysis";
 import { loadCloudStats } from "@/lib/cloud-stats";
+
+const Openings = lazy(() => import("@/components/Openings"));
 
 export const Route = createFileRoute("/jogador/$username")({
   head: ({ params }) => ({
@@ -84,6 +86,8 @@ function Player() {
                 )}
             </div>
           </header>
+
+          {gamesQ.data && <Suspense fallback={<p className="mt-6">Carregando repertório…</p>}><Openings key={username} username={username} games={gamesQ.data} /></Suspense>}
 
           {stats.length > 0 && (
             <>
