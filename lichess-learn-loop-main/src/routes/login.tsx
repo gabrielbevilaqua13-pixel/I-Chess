@@ -1,6 +1,6 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
-import { initializeAuthConfig, isAuthConfigured, signIn, signUp, getSession, signOut } from "@/lib/auth";
+import { googleEnabled, googleAuthorizationUrl, googleLoginError, initializeAuthConfig, isAuthConfigured, signIn, signUp, getSession, signOut } from "@/lib/auth";
 
 export const Route = createFileRoute("/login")({
   head: () => ({
@@ -19,14 +19,31 @@ function LoginPage() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(googleLoginError);
+  const [google, setGoogle] = useState<"checking"|"ready"|"off"|"retry">("checking");
+  const checkGoogle = () => googleEnabled().then(ok=>setGoogle(ok?"ready":"off")).catch(()=>setGoogle("retry"));
+  const startGoogle = async () => {
+    setBusy(true);
+    setError("");
+    try {
+      if (!(await googleEnabled())) { setGoogle("off"); setBusy(false); return; }
+      window.location.assign(await googleAuthorizationUrl());
+    } catch {
+      setError("Não foi possível abrir o Google. Verifique a conexão e permita o armazenamento nesta aba.");
+      setBusy(false);
+    }
+  };
   const [authConfigured, setAuthConfigured] = useState(false);
 
   useEffect(() => {
+    const reset = () => setBusy(false);
+    window.addEventListener("pageshow", reset);
     initializeAuthConfig().then((configured) => {
+      if (configured) void checkGoogle();
       setAuthConfigured(configured && isAuthConfigured());
       if (configured) getSession().then((session) => { if (session) setMessage(`Você já está conectado como ${session.user.email ?? "jogador"}.`); });
     });
+    return () => window.removeEventListener("pageshow", reset);
   }, []);
 
   const submit = async (event: React.FormEvent) => {
@@ -84,6 +101,15 @@ function LoginPage() {
           <button type="button" onClick={() => { setMode("signup"); setError(""); setMessage(""); }} className={`rounded-md px-3 py-2 text-sm font-semibold ${mode === "signup" ? "bg-card text-foreground shadow" : "text-muted-foreground"}`}>Criar conta</button>
         </div>
 
+        {authConfigured && <div className="mt-5">
+          <button type="button" disabled={busy || google==="checking" || google==="off"} onClick={startGoogle}
+            className="flex w-full items-center justify-center gap-2 rounded-md border border-gray-300 bg-white px-2 py-3 text-sm font-semibold text-gray-800 hover:bg-gray-100 disabled:opacity-60">
+            Continuar com Google
+          </button>
+          {google==="off" && <p className="mt-2 text-center text-xs text-muted-foreground">Google ainda indisponível. Use seu e-mail abaixo.</p>}
+          {google==="retry" && <p className="mt-2 text-center text-xs text-muted-foreground">Conexão instável. Clique para tentar novamente.</p>}
+          <div className="mt-4 flex items-center gap-3 text-xs text-muted-foreground"><span className="h-px flex-1 bg-border"/>ou use seu e-mail<span className="h-px flex-1 bg-border"/></div>
+        </div>}
         <form onSubmit={submit} className="mt-5 space-y-4">
           <label className="block text-sm font-medium">
             E-mail

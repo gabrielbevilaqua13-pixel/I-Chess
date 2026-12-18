@@ -1,3 +1,4 @@
+import { traps, countTrap } from "@/lib/traps";
 import { useMemo, useState, useRef } from "react";
 import { Chess, type Square } from "chess.js";
 import { Chessboard } from "react-chessboard";
@@ -122,6 +123,7 @@ export default function Openings({
           <Trainer key={selected} group={chosen} close={() => select("")} />
         )}
       </div>
+      <Refutations games={games} username={username} />
       <p className="mt-4 text-xs text-muted-foreground">
         Referência ·{" "}
         <a
@@ -211,16 +213,72 @@ function Trainer({ group, close }: { group: Group; close: () => void }) {
     </div>
   );
 }
+function Refutations({
+  games,
+  username,
+}: {
+  games: LichessGame[];
+  username: string;
+}) {
+  const sorted = useMemo(
+    () =>
+      traps
+        .map((t) => ({ ...t, hits: countTrap(t, games, username) }))
+        .sort((a, b) => b.hits - a.hits),
+    [games, username],
+  );
+  const [index, choose] = useState(0);
+  const t = sorted[index]!;
+  return (
+    <details className="mt-5 rounded-xl border border-primary/30 bg-background/60 p-3 sm:p-5">
+      <summary className="cursor-pointer text-lg font-semibold text-primary">
+        Linhas de refutação · {sorted.length}
+      </summary>
+      <p className="my-3 text-sm text-muted-foreground">
+        Encontre a resposta ao último lance. Posições encontradas nas suas
+        partidas aparecem primeiro. Cada exercício mostra uma continuação
+        possível.
+      </p>
+      <label className="text-sm">
+        Desafio
+        <select
+          className="mt-1 mb-3 block w-full truncate rounded-lg border border-border bg-card p-2"
+          value={index}
+          onChange={(e) => choose(Number(e.target.value))}
+        >
+          {sorted.map((q, i) => (
+            <option key={q.line.id} value={i}>
+              {q.name} · {color(q.side)}
+              {q.hits ? " · " + q.hits + "× no perfil" : ""}
+            </option>
+          ))}
+        </select>
+      </label>
+      <Board
+        key={t.line.id}
+        side={t.side}
+        line={t.line}
+        initial={t.start}
+        note={t.note}
+        next={() => choose((index + 1) % sorted.length)}
+      />
+    </details>
+  );
+}
 function Board({
   side,
   line,
   next,
+  initial,
+  note,
 }: {
+  initial?: number;
+  note?: string;
   side: Side;
   line: Line;
   next: (() => void) | undefined;
 }) {
-  const start = Number(side === "black");
+  const start = initial ?? Number(side === "black");
   const [ply, setPly] = useState(start);
   const [origin, setOrigin] = useState<Square | null>(null);
   const [msg, setMsg] = useState("");
@@ -268,7 +326,7 @@ function Board({
     <div className="grid grid-cols-1 gap-5 md:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
       <div className="min-w-0 overflow-hidden rounded-lg">
         <Chessboard
-          id="opening"
+          id={note ? "refutation" : "opening"}
           position={c.fen()}
           boardOrientation={side}
           arePiecesDraggable={!done}
@@ -307,8 +365,11 @@ function Board({
             : "Toque na peça e no destino ou arraste. O adversário responde automaticamente."}
         </p>
         <p role="status" className="my-3 text-sm text-primary">
+          {done && note && <span className="mb-2 block">{note}</span>}
           {msg ||
-            (!done && start ? "As brancas jogaram " + line.moves[0] + "." : "")}
+            (!done && start
+              ? "Último lance: " + line.moves[start - 1] + "."
+              : "")}
         </p>
         <div className="flex flex-wrap gap-2">
           {!done && (

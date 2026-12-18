@@ -209,6 +209,54 @@ export function getCurrentUser(): AuthUser | null {
   return getStoredSession()?.user ?? null;
 }
 
+const verifierKey = "mestre-interior:google-pkce";
+
+export async function googleEnabled(): Promise<boolean> {
+  const response = await fetch(getSupabaseConfig().url + "/auth/v1/settings", {
+    headers: headers(), cache: "no-store", signal: AbortSignal.timeout(8000),
+  });
+  if (!response.ok) throw new Error("Falha ao consultar o Google.");
+  return (await response.json()).external?.google === true;
+}
+
+function base64url(bytes: Uint8Array) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/, "");
+}
+
+export async function googleAuthorizationUrl() {
+  const verifier = base64url(crypto.getRandomValues(new Uint8Array(48)));
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier));
+  const url = new URL(getSupabaseConfig().url + "/auth/v1/authorize");
+  url.searchParams.set("provider", "google");
+  url.searchParams.set("redirect_to", window.location.origin + "/login");
+  url.searchParams.set("code_challenge", base64url(new Uint8Array(digest)));
+  url.searchParams.set("code_challenge_method", "s256");
+  sessionStorage.setItem(verifierKey, verifier);
+  return url.href;
+}
+
+let oauthError = "";
+export function googleLoginError() { return oauthError; }
+
+async function finishGoogle(code: string | null, cancelled: boolean) {
+  const verifier = sessionStorage.getItem(verifierKey);
+  sessionStorage.removeItem(verifierKey);
+  window.history.replaceState(window.history.state, "", window.location.pathname);
+  try {
+    if (cancelled || !code || !verifier) throw new Error();
+    const result = await authRequest("token?grant_type=pkce", {auth_code: code, code_verifier: verifier});
+    if (!result.access_token || !result.refresh_token || !result.user?.id) throw new Error();
+    storeSession({access_token:result.access_token,refresh_token:result.refresh_token,
+      expires_at:getExpiresAt(result),user:result.user});
+    window.location.replace("/");
+    return true;
+  } catch {
+    oauthError = cancelled ? "Login com Google cancelado. Você pode tentar novamente." :
+      "Não foi possível concluir o login com Google. Tente novamente nesta mesma aba.";
+    return false;
+  }
+}
+
 /**
  * Restores the implicit-flow session after the user confirms their email.
  * Supabase redirects back to the configured Site URL with tokens in the URL fragment.
@@ -216,6 +264,11 @@ export function getCurrentUser(): AuthUser | null {
 export async function restoreSessionFromUrl(): Promise<boolean> {
   if (typeof window === "undefined" || !isAuthConfigured()) return false;
   const fragment = new URLSearchParams(window.location.hash.replace(/^#/, ""));
+  const query = new URLSearchParams(window.location.search);
+  const cancelled = query.has("error") || fragment.has("error");
+  if (query.has("code") || (cancelled && sessionStorage.getItem(verifierKey))) {
+    return finishGoogle(query.get("code"), cancelled);
+  }
   const accessToken = fragment.get("access_token");
   const refreshToken = fragment.get("refresh_token");
   if (!accessToken || !refreshToken) return false;
