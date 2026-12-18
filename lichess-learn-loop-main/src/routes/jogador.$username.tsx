@@ -1,3 +1,4 @@
+import { Daily } from "@/components/Daily";
 import { useSession, playerStorageId } from "@/lib/session-context";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
@@ -64,13 +65,14 @@ function Player() {
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
       <div className="flex justify-between"><Link to="/" search={{ modo: "perfil" }} className="text-sm text-primary">← Trocar perfil</Link>{owner ? <Link to="/puzzles/$username" params={{ username }} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">♞ Puzzles</Link> : <Link to="/login" className="text-sm text-primary">Entrar ou criar conta</Link>}</div>
-      <p className="mt-6 text-sm text-muted-foreground">{owner ? "Minhas partidas" : "Modo visitante · As análises não são salvas."}</p>
+      <p className="mt-6 break-all text-sm text-muted-foreground">{owner ? "Perfil · " + bareName(username) : "Modo visitante · As análises não são salvas."}</p>
+      {owner && <Daily key={playerStorageId(owner,username)} profile={playerStorageId(owner,username)} username={username} />}
       {userQ.isError ? (
         <p className="mt-10 text-destructive">Usuário não encontrado.</p>
       ) : (
         <>
           <header className="mt-4 flex flex-wrap items-end justify-between gap-4">
-            <h1 className="text-4xl font-bold">{userQ.data?.username ?? username}</h1>
+            <h1 className="break-all text-4xl font-bold">{userQ.data?.username ?? username}</h1>
             <div className="flex gap-4 text-sm text-muted-foreground">
               {userQ.data &&
                 ["bullet", "blitz", "rapid", "classical"].map((p) =>
@@ -141,7 +143,7 @@ function Player() {
           )}
 
           <h2 className="mt-10 text-2xl">Partidas recentes</h2>
-          {gamesQ.isLoading && <p className="mt-4 text-muted-foreground">Carregando partidas do Lichess…</p>}
+          {gamesQ.isLoading && <p className="mt-4 text-muted-foreground">Carregando partidas…</p>}
           {gamesQ.isError && <p className="mt-4 text-destructive">Não foi possível carregar as partidas.</p>}
           <ul className="mt-4 divide-y divide-border overflow-hidden rounded-lg border border-border bg-card">
             {gamesQ.data?.map((g) => {

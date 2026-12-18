@@ -1,3 +1,5 @@
+import { useDaily } from "@/components/Daily";
+import { dailyPlan, loadDiary } from "@/lib/daily";
 import { useSession, playerStorageId } from "@/lib/session-context";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { dueIds, loadReviews, recordReview } from "@/lib/review";
@@ -28,11 +30,18 @@ function PuzzlesPage() {
   return <PlayerPuzzles key={username} username={username} storageId={playerStorageId(owner, username)} />;
 }
 
+function startIndex(ps: Puzzle[], profile:string) {
+  const id=dailyPlan(ps,loadReviews(profile),loadDiary(profile)).queue[0];
+  return ps.findIndex(p=>p.id===id);
+}
+
 function PlayerPuzzles({ username, storageId }: { username: string; storageId: string }) {
   const [puzzles, setPuzzles] = useState<Puzzle[]>([]);
   const [solved, setSolved] = useState<string[]>([]);
+  const [round,setRound]=useState(0);
   const [idx, setIdx] = useState(0);
   const [reviews, setReviews] = useState(() => loadReviews(storageId));
+  const {plan,update}=useDaily(storageId,puzzles,reviews);
   const [failure, setFailure] = useState("");
   const [gen, setGen] = useState<string | null>(null);
 
@@ -41,8 +50,7 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
     const s = loadSolved(storageId);
     setPuzzles(ps);
     setSolved(s);
-    const due = dueIds(ps.map(p => p.id), loadReviews(storageId));
-    const first = ps.findIndex(p => due.length ? p.id === due[0] : !s.includes(p.id));
+    const first = startIndex(ps,storageId);
     setIdx(first < 0 ? 0 : first);
   }, [storageId]);
 
@@ -62,7 +70,8 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
       }
       const ps = loadPuzzles(storageId);
       setPuzzles(ps);
-      const first = ps.findIndex((p) => !solved.includes(p.id));
+      const first = startIndex(ps,storageId);
+      if(!ps.length) setFailure("Nenhuma posição encontrada. Analise outra partida para treinar.");
       setIdx(first < 0 ? 0 : first);
     } catch {
       setFailure("Não foi possível gerar exercícios agora. Tente novamente.");
@@ -75,15 +84,15 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
 
   const p = puzzles[idx];
   const due = dueIds(puzzles.map(q => q.id), reviews);
-  const next = puzzles.findIndex(q => q.id !== p?.id && (due.some(id => id !== p?.id)
-    ? q.id === due.find(id => id !== p?.id) : !solved.includes(q.id)));
+  const nextId=plan.queue.find(id=>id!==p?.id);
+  const next=puzzles.findIndex(q=>q.id===nextId);
   const upcoming = puzzles.map(q => reviews[q.id]?.due ?? Infinity).filter(d => d > Date.now()).sort((a,b) => a-b)[0];
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
       <Link to="/jogador/$username" params={{ username }} className="text-sm text-primary">← Voltar às partidas</Link>
-      <h1 className="mt-4 text-4xl font-bold">Puzzles de {username}</h1>
+      <h1 className="mt-4 text-4xl font-bold">Treino de hoje</h1>
       <p className="mt-2 text-muted-foreground">
-        Posições onde você errou, transformadas em exercícios pelo Stockfish — do mais fácil ao mais difícil.
+        Comece pelas revisões vencidas. Depois, treine os temas mais frequentes nas suas partidas.
       </p>
       <div className="mt-4 flex flex-wrap items-center gap-4">
         <button onClick={generate} disabled={!!gen} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
@@ -97,20 +106,22 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
 
       {failure && <p role="alert" className="mt-3 text-destructive">{failure}</p>}
       {p && <section className="mt-6 rounded-lg border border-border bg-card p-4" aria-live="polite">
-        <h2 className="text-xl font-bold">Revisão de hoje · {due.length} {due.length === 1 ? "posição" : "posições"}</h2>
+        <h2 className="text-xl font-bold">{plan.remaining ? "Progresso" : "Meta cumprida"} · {Math.min(plan.done,plan.target)} de {plan.target} {plan.target===1?"posição":"posições"}</h2>
         <p className="mt-1 text-sm text-muted-foreground">Os acertos sem ajuda voltam em 1, 3, 7, 15 e 30 dias. Se você errar ou pedir uma dica, a posição volta amanhã. Progresso salvo neste navegador.</p>
-        {due.length > 0 ? <button className="mt-2 text-primary underline" onClick={() => setIdx(puzzles.findIndex(q => q.id === due[0]))}>Revisar agora</button>
+        {due.length > 0 ? <button className="mt-2 text-primary underline" onClick={() => setIdx(puzzles.findIndex(q => q.id === due[0]))}>Revisar agora ({due.length})</button>
           : upcoming && Number.isFinite(upcoming) ? <p className="mt-2 text-primary">Próxima revisão em {new Date(upcoming).toLocaleDateString("pt-BR")}</p> : null}
       </section>}
       {!p ? (
         <p className="mt-10 text-muted-foreground">Nenhum puzzle ainda. Gere puzzles acima ou analise uma partida.</p>
       ) : (
-        <div className="mt-8 grid gap-8 md:grid-cols-[1fr_300px]">
+        <div className="mt-8 grid grid-cols-1 gap-8 md:grid-cols-[minmax(0,1fr)_300px]">
           <Solver
-            key={p.id}
+            key={p.id+":"+round}
             puzzle={p}
-            onSolved={(assisted) => { setReviews(recordReview(storageId, p.id, assisted)); markSolved(storageId, p.id); setSolved(loadSolved(storageId)); }}
-            onNext={() => setIdx((i) => next >= 0 ? next : (i + 1) % puzzles.length)}
+            onSolved={(assisted) => { setReviews(recordReview(storageId, p.id, assisted)); markSolved(storageId, p.id); setSolved(loadSolved(storageId)); update({id:p.id}); }}
+            onNext={() => {setRound(n=>n+1);setIdx((i) => next >= 0 ? next : (i + 1) % puzzles.length)}}
+            finish={!plan.remaining}
+            username={username}
             number={idx + 1}
           />
           <aside className="max-h-[560px] overflow-auto rounded-lg border border-border bg-card">
@@ -127,7 +138,7 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
   );
 }
 
-function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved: (assisted: boolean) => void; onNext: () => void; number: number }) {
+function Solver({ puzzle, onSolved, onNext, number, finish, username }: { finish:boolean; username:string; puzzle: Puzzle; onSolved: (assisted: boolean) => void; onNext: () => void; number: number }) {
   const assisted = useRef(false);
   const [chess] = useState(() => new Chess(puzzle.fen));
   const [fen, setFen] = useState(puzzle.fen);
@@ -203,9 +214,10 @@ function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved
         {status === "wrong" && <span className="text-blunder">Não é esse. Tente de novo.</span>}
         {status === "done" && <span className="text-best">Resolvido! ✓</span>}
       </p>
-      <div className="mt-3 flex gap-3">
+      <div className="mt-3 flex flex-wrap gap-3">
         {status !== "done" && <button onClick={hint} className="rounded-md border border-border px-4 py-2 text-sm">Dica</button>}
-        <button onClick={onNext} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">Próximo →</button>
+        {status==="done" && finish && <Link className="rounded-md border border-primary px-3 py-2 text-sm text-primary" to="/jogador/$username" params={{username}}>Ver progresso</Link>}
+        <button onClick={onNext} className="rounded-md bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground">{finish?"Treino livre":"Próximo →"}</button>
       </div>
     </div>
   );
