@@ -1,6 +1,7 @@
 import { useSession, playerStorageId } from "@/lib/session-context";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useEffect, useState } from "react";
+import { dueIds, loadReviews, recordReview } from "@/lib/review";
+import { useEffect, useState, useRef } from "react";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
 import { bareName, fetchGames } from "@/lib/lichess";
@@ -31,6 +32,8 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
   const [puzzles, setPuzzles] = useState<Puzzle[]>([]);
   const [solved, setSolved] = useState<string[]>([]);
   const [idx, setIdx] = useState(0);
+  const [reviews, setReviews] = useState(() => loadReviews(storageId));
+  const [failure, setFailure] = useState("");
   const [gen, setGen] = useState<string | null>(null);
 
   useEffect(() => {
@@ -38,12 +41,14 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
     const s = loadSolved(storageId);
     setPuzzles(ps);
     setSolved(s);
-    const first = ps.findIndex((p) => !s.includes(p.id));
+    const due = dueIds(ps.map(p => p.id), loadReviews(storageId));
+    const first = ps.findIndex(p => due.length ? p.id === due[0] : !s.includes(p.id));
     setIdx(first < 0 ? 0 : first);
   }, [storageId]);
 
   const generate = async () => {
-    setGen("Baixando partidas do Lichess…");
+    setFailure("");
+    setGen("Baixando partidas…");
     const engine = new Engine();
     try {
       const games = (await fetchGames(username, 8)).filter((g) => g.variant === "standard" && g.moves);
@@ -60,15 +65,19 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
       const first = ps.findIndex((p) => !solved.includes(p.id));
       setIdx(first < 0 ? 0 : first);
     } catch {
-      setGen("Não foi possível gerar puzzles agora.");
+      setFailure("Não foi possível gerar exercícios agora. Tente novamente.");
       return;
     } finally {
+      setGen(null);
       engine.terminate();
     }
-    setGen(null);
   };
 
   const p = puzzles[idx];
+  const due = dueIds(puzzles.map(q => q.id), reviews);
+  const next = puzzles.findIndex(q => q.id !== p?.id && (due.some(id => id !== p?.id)
+    ? q.id === due.find(id => id !== p?.id) : !solved.includes(q.id)));
+  const upcoming = puzzles.map(q => reviews[q.id]?.due ?? Infinity).filter(d => d > Date.now()).sort((a,b) => a-b)[0];
   return (
     <main className="mx-auto max-w-5xl px-6 py-10">
       <Link to="/jogador/$username" params={{ username }} className="text-sm text-primary">← Voltar às partidas</Link>
@@ -86,6 +95,13 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
         )}
       </div>
 
+      {failure && <p role="alert" className="mt-3 text-destructive">{failure}</p>}
+      {p && <section className="mt-6 rounded-lg border border-border bg-card p-4" aria-live="polite">
+        <h2 className="text-xl font-bold">Revisão de hoje · {due.length} {due.length === 1 ? "posição" : "posições"}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">Os acertos sem ajuda voltam em 1, 3, 7, 15 e 30 dias. Se você errar ou pedir uma dica, a posição volta amanhã. Progresso salvo neste navegador.</p>
+        {due.length > 0 ? <button className="mt-2 text-primary underline" onClick={() => setIdx(puzzles.findIndex(q => q.id === due[0]))}>Revisar agora</button>
+          : upcoming && Number.isFinite(upcoming) ? <p className="mt-2 text-primary">Próxima revisão em {new Date(upcoming).toLocaleDateString("pt-BR")}</p> : null}
+      </section>}
       {!p ? (
         <p className="mt-10 text-muted-foreground">Nenhum puzzle ainda. Gere puzzles acima ou analise uma partida.</p>
       ) : (
@@ -93,15 +109,15 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
           <Solver
             key={p.id}
             puzzle={p}
-            onSolved={() => { markSolved(storageId, p.id); setSolved(loadSolved(storageId)); }}
-            onNext={() => setIdx((i) => Math.min(puzzles.length - 1, i + 1))}
+            onSolved={(assisted) => { setReviews(recordReview(storageId, p.id, assisted)); markSolved(storageId, p.id); setSolved(loadSolved(storageId)); }}
+            onNext={() => setIdx((i) => next >= 0 ? next : (i + 1) % puzzles.length)}
             number={idx + 1}
           />
           <aside className="max-h-[560px] overflow-auto rounded-lg border border-border bg-card">
             {puzzles.map((q, i) => (
               <button key={q.id} onClick={() => setIdx(i)} className={`flex w-full items-center justify-between px-4 py-2 text-left text-sm hover:bg-accent ${i === idx ? "bg-accent" : ""}`}>
                 <span>#{i + 1} · {difficultyLabel(q.difficulty)}</span>
-                <span className="text-xs text-muted-foreground">{solved.includes(q.id) ? "✓" : q.difficulty}</span>
+                <span className="text-xs text-muted-foreground">{due.includes(q.id) ? "Revisar" : solved.includes(q.id) ? "✓" : q.difficulty}</span>
               </button>
             ))}
           </aside>
@@ -111,7 +127,8 @@ function PlayerPuzzles({ username, storageId }: { username: string; storageId: s
   );
 }
 
-function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved: () => void; onNext: () => void; number: number }) {
+function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved: (assisted: boolean) => void; onNext: () => void; number: number }) {
+  const assisted = useRef(false);
   const [chess] = useState(() => new Chess(puzzle.fen));
   const [fen, setFen] = useState(puzzle.fen);
   const [step, setStep] = useState(0);
@@ -121,7 +138,7 @@ function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved
   const orientation = new Chess(puzzle.fen).turn() === "w" ? "white" : "black";
 
   const onDrop = (from: string, to: string) => {
-    if (status === "done") return false;
+    if (status === "done" || chess.turn() !== orientation[0]) return false;
     const expected = puzzle.solution[step]!;
     let mv;
     try {
@@ -133,6 +150,7 @@ function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved
     }
     const uci = from + to + (mv.promotion ?? "");
     if (uci !== expected) {
+      assisted.current = true;
       chess.undo();
       setStatus("wrong");
       return false;
@@ -143,7 +161,7 @@ function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved
     if (next >= puzzle.solution.length || chess.isCheckmate()) {
       setStep(next);
       setStatus("done");
-      onSolved();
+      onSolved(assisted.current);
       return true;
     }
     setTimeout(() => {
@@ -158,9 +176,8 @@ function Solver({ puzzle, onSolved, onNext, number }: { puzzle: Puzzle; onSolved
   const hint = () => {
     const u = puzzle.solution[step];
     if (!u) return;
-    const piece = chess.get(u.slice(0, 2) as never);
-    setStatus("wrong");
-    alert(`Dica: mova a peça em ${u.slice(0, 2)}${piece ? "" : ""}.`);
+    assisted.current = true;
+    alert(`Dica: mova a peça em ${u.slice(0, 2)}.`);
   };
 
   return (

@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as LoginRouteImport } from './routes/login'
+import { Route as ApiRuntimeConfigRouteImport } from './routes/api.runtime-config'
 import { Route as JogadorUsernameRouteImport } from './routes/jogador.$username'
 import { Route as PartidaIdRouteImport } from './routes/partida.$id'
 import { Route as PuzzlesUsernameRouteImport } from './routes/puzzles.$username'
@@ -23,6 +24,11 @@ const IndexRoute = IndexRouteImport.update({
 const LoginRoute = LoginRouteImport.update({
   id: '/login',
   path: '/login',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRuntimeConfigRoute = ApiRuntimeConfigRouteImport.update({
+  id: '/api/runtime-config',
+  path: '/api/runtime-config',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JogadorUsernameRoute = JogadorUsernameRouteImport.update({
@@ -44,6 +50,7 @@ const PuzzlesUsernameRoute = PuzzlesUsernameRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/runtime-config': typeof ApiRuntimeConfigRoute
   '/jogador/$username': typeof JogadorUsernameRoute
   '/partida/$id': typeof PartidaIdRoute
   '/puzzles/$username': typeof PuzzlesUsernameRoute
@@ -51,6 +58,7 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/runtime-config': typeof ApiRuntimeConfigRoute
   '/jogador/$username': typeof JogadorUsernameRoute
   '/partida/$id': typeof PartidaIdRoute
   '/puzzles/$username': typeof PuzzlesUsernameRoute
@@ -59,19 +67,33 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/login': typeof LoginRoute
+  '/api/runtime-config': typeof ApiRuntimeConfigRoute
   '/jogador/$username': typeof JogadorUsernameRoute
   '/partida/$id': typeof PartidaIdRoute
   '/puzzles/$username': typeof PuzzlesUsernameRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/login' | '/jogador/$username' | '/partida/$id' | '/puzzles/$username'
+  fullPaths:
+    | '/'
+    | '/login'
+    | '/api/runtime-config'
+    | '/jogador/$username'
+    | '/partida/$id'
+    | '/puzzles/$username'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/login' | '/jogador/$username' | '/partida/$id' | '/puzzles/$username'
+  to:
+    | '/'
+    | '/login'
+    | '/api/runtime-config'
+    | '/jogador/$username'
+    | '/partida/$id'
+    | '/puzzles/$username'
   id:
     | '__root__'
     | '/'
     | '/login'
+    | '/api/runtime-config'
     | '/jogador/$username'
     | '/partida/$id'
     | '/puzzles/$username'
@@ -80,6 +102,7 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   LoginRoute: typeof LoginRoute
+  ApiRuntimeConfigRoute: typeof ApiRuntimeConfigRoute
   JogadorUsernameRoute: typeof JogadorUsernameRoute
   PartidaIdRoute: typeof PartidaIdRoute
   PuzzlesUsernameRoute: typeof PuzzlesUsernameRoute
@@ -99,6 +122,13 @@ declare module '@tanstack/react-router' {
       path: '/login'
       fullPath: '/login'
       preLoaderRoute: typeof LoginRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/runtime-config': {
+      id: '/api/runtime-config'
+      path: '/api/runtime-config'
+      fullPath: '/api/runtime-config'
+      preLoaderRoute: typeof ApiRuntimeConfigRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/jogador/$username': {
@@ -128,6 +158,7 @@ declare module '@tanstack/react-router' {
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   LoginRoute: LoginRoute,
+  ApiRuntimeConfigRoute: ApiRuntimeConfigRoute,
   JogadorUsernameRoute: JogadorUsernameRoute,
   PartidaIdRoute: PartidaIdRoute,
   PuzzlesUsernameRoute: PuzzlesUsernameRoute,

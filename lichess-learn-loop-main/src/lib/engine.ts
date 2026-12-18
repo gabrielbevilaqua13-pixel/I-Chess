@@ -125,7 +125,7 @@ export class Engine {
                   result.cp = null;
                 }
                 const pvMatch = line.match(/\bpv\s+(.+)$/);
-                if (pvMatch) result.pv = pvMatch[1].trim().split(/\s+/);
+                if (pvMatch?.[1]) result.pv = pvMatch[1].trim().split(/\s+/);
               }
             }
           } else if (line.startsWith("bestmove ")) {

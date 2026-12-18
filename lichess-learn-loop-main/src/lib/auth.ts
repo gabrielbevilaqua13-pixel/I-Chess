@@ -7,7 +7,7 @@ export type AuthUser = {
 export type AuthSession = {
   access_token: string;
   refresh_token: string;
-  expires_at?: number;
+  expires_at?: number | undefined;
   user: AuthUser;
 };
 
@@ -24,7 +24,7 @@ type SupabaseConfig = { supabaseUrl?: string; supabaseAnonKey?: string };
 type AuthPayload = Record<string, unknown> & {
   access_token?: string;
   refresh_token?: string;
-  expires_at?: number;
+  expires_at?: number | undefined;
   expires_in?: number;
   user?: AuthUser;
 };
@@ -64,7 +64,7 @@ function getExpiresAt(payload: AuthPayload): number | undefined {
 const SESSION_KEY = "mestre-interior:auth-session";
 
 export function getSupabaseConfig() {
-  return { url: (import.meta.env.VITE_SUPABASE_URL || runtimeConfig.supabaseUrl || "").replace(/\/$/, ""), anonKey: import.meta.env.VITE_SUPABASE_ANON_KEY || runtimeConfig.supabaseAnonKey || "" };
+  return { url: (import.meta.env["VITE_SUPABASE_URL"] || runtimeConfig.supabaseUrl || "").replace(/\/$/, ""), anonKey: import.meta.env["VITE_SUPABASE_ANON_KEY"] || runtimeConfig.supabaseAnonKey || "" };
 }
 export function isAuthConfigured() { const c = getSupabaseConfig(); return Boolean(c.url && c.anonKey); }
 export function initializeAuthConfig(): Promise<boolean> {

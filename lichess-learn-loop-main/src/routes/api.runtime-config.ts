@@ -5,8 +5,8 @@ export const Route = createFileRoute("/api/runtime-config")({
     handlers: {
       GET: async () => {
         const config = {
-          supabaseUrl: process.env.VITE_SUPABASE_URL ?? "",
-          supabaseAnonKey: process.env.VITE_SUPABASE_ANON_KEY ?? "",
+          supabaseUrl: process.env["VITE_SUPABASE_URL"] ?? "",
+          supabaseAnonKey: process.env["VITE_SUPABASE_ANON_KEY"] ?? "",
         };
 
         return Response.json(config, {
